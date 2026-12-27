@@ -4,7 +4,7 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string,
               public details: unknown = null, public requestId: string | null = null) {
     super(message);
-  }
+  } 
 }
 
 let onAuthExpired: () => void = () => {};
@@ -59,6 +59,11 @@ export async function api<T>(
     );
   }
 
-  return (await res.json()) as T;
+  // Handles successful responses that contain no response body.
+if (res.status === 204) {
+  return undefined as T;
+}
+
+return (await res.json()) as T;
 }
 

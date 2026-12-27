@@ -49,9 +49,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onSuccess: (data) => qc.setQueryData(ME_KEY, data),
   });
 
+  
+  // Clears local authentication state and attempts server logout.
   const logout = useCallback(async () => {
-    try { await api("/auth/logout", { method: "POST" }); } finally { qc.clear(); qc.setQueryData(ME_KEY, null); }
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } finally {
+      qc.setQueryData(ME_KEY, null);
+
+      qc.removeQueries({
+        predicate: (query) => query.queryKey[0] !== "me",
+      });
+    }
   }, [qc]);
+
 
   const value = useMemo<AuthValue>(() => {
     const permissions = me.data?.permissions ?? [];
