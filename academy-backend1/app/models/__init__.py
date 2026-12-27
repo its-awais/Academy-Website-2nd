@@ -4,3 +4,7 @@ from app.models.RefreshToken import RefreshToken  # noqa: F401
 from app.models.AuditLog import AuditLog  # noqa: F401
 from app.models.Course import Course  # noqa: F401
 from app.models.SystemSetting import SystemSetting  # noqa: F401
+from app.models.Student import Student  # noqa: F401
+from app.models.Enrollment import Enrollment  # noqa: F401
+from app.models.payment import Payment  # noqa: F401
+from app.models.Attendance import Attendance  # noqa: F401

@@ -45,9 +45,13 @@ async def test_course_search(client, courses):
     assert (await client.get(f"{API}/public/courses", params={"q": "%"})).json() == []  # wildcard is escaped
 
 
+# Ensures private endpoints never expose data to unauthenticated visitors.
 async def test_public_endpoints_expose_no_private_data(client):
-    for path in ("/students", "/payments", "/users", "/public/students", "/public/payments"):
+    for path in ("/students", "/users", "/public/students", "/public/payments"):
         assert (await client.get(API + path)).status_code in (401, 404)
+
+    # Payments currently supports POST, but not GET on its root endpoint.
+    assert (await client.get(f"{API}/payments")).status_code == 401  # we change the 405 to 401 c
 
 
 async def test_academy_info_has_defaults_for_visitors(client):

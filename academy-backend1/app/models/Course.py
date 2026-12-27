@@ -9,8 +9,9 @@ from app.database import Base
 
 class Course(Base):
     __tablename__ = "courses"
-    __table_args__ = (CheckConstraint("standard_fee IS NULL OR standard_fee >= 0", name="ck_courses_fee_nonneg"),)
-
+    __table_args__ = (CheckConstraint("standard_fee IS NULL OR standard_fee >= 0",  name="ck_courses_fee_nonneg", ),
+    CheckConstraint("admission_fee >= 0",name="ck_courses_admission_fee_nonneg",),)
+    admission_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2),default=Decimal("0.00"), server_default=text("0"),)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(120), unique=True)
     slug: Mapped[str] = mapped_column(String(140), unique=True, index=True)

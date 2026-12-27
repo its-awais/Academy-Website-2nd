@@ -25,3 +25,11 @@ TEST_DATABASE_URL=postgresql+asyncpg://USER:PASS@localhost:5432/academy_test uv 
 - Login requires a `portal` (`admin` or `staff`). The server checks it against the account's role: the Admin can only log in through `admin`, Subadmins only through `staff`.
 - Public endpoints (no login): `GET /api/v1/public/courses`, `/public/courses/{slug}`, `/public/academy-info`. They return only whitelisted fields (no fees, no ids).
 - The Admin edits the academy name, address, phone, About text etc. through `PATCH /api/v1/settings/academy` (the Settings page in the frontend).
+
+
+
+# For testing type 
+$env:TEST_DATABASE_URL="postgresql+asyncpg://postgres:admin321@localhost:5432/academy_test"
+uv run pytest -q
+
+# This command will collect the tests 
