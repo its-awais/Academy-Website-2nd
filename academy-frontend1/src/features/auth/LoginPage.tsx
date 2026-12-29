@@ -2,23 +2,23 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/features/auth/AuthContext";
 import { loginSchema, type LoginValues } from "@/features/auth/schemas";
 import { Button } from "@/component/ui/button";
 import { Field } from "@/component/ui/field";
 
-type LoginPageProps = {
-  portal: "admin" | "staff";
-};
-
-export default function LoginPage({ portal }: LoginPageProps) {
+export default function LoginPage() {
   const { user, login } = useAuth();
-  const navigate = useNavigate();
 
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // Return the user to the requested page after successful login.
   const from =
-    (useLocation().state as { from?: string } | null)?.from ?? "/app";
+    (location.state as { from?: string } | null)?.from ?? "/app";
 
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -30,18 +30,23 @@ export default function LoginPage({ portal }: LoginPageProps) {
     resolver: zodResolver(loginSchema),
   });
 
-  if (user) return <Navigate to={from} replace />;
+  // Already authenticated users should not see the login page.
+  if (user) {
+    return <Navigate to={from} replace />;
+  }
 
-  const onSubmit = async (v: LoginValues) => {
+  // Both Admin and Subadmin authenticate through the staff portal.
+  const onSubmit = async (values: LoginValues) => {
     setServerError(null);
 
     try {
-      await login(v.email, v.password, portal);
+      await login(values.email, values.password, "staff");
+
       navigate(from, { replace: true });
-    } catch (e) {
+    } catch (error) {
       setServerError(
-        e instanceof ApiError
-          ? e.message
+        error instanceof ApiError
+          ? error.message
           : "Could not reach the server. Check your connection and try again."
       );
     }
@@ -49,14 +54,11 @@ export default function LoginPage({ portal }: LoginPageProps) {
 
   return (
     <div className="mx-auto max-w-sm py-16">
-      <h1 className="text-2xl font-semibold">
-        {portal === "admin" ? "Admin login" : "Staff login"}
-      </h1>
+      <h1 className="text-2xl font-semibold">Staff login</h1>
 
       <p className="mt-1 text-sm text-slate-600">
-        {portal === "admin"
-          ? "Sign in to manage the academy."
-          : "For Subadmin and authorized staff accounts. Accounts are created by the Admin."}
+        Sign in using your authorized staff account. Admin and Subadmin
+        accounts are supported. Accounts are created by the Admin.
       </p>
 
       <form
@@ -93,11 +95,6 @@ export default function LoginPage({ portal }: LoginPageProps) {
           {isSubmitting ? "Logging in…" : "Log in"}
         </Button>
       </form>
-      <p className="mt-6 text-sm text-slate-600">
-        {portal === "admin"
-          ? <>Not the Admin? <Link className="font-medium text-indigo-700 hover:underline" to="/staff/login">Staff login</Link></>
-          : <>Are you the Admin? <Link className="font-medium text-indigo-700 hover:underline" to="/admin/login">Admin login</Link></>}
-      </p>
     </div>
   );
 }

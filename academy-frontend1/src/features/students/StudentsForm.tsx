@@ -1,5 +1,5 @@
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -33,9 +33,13 @@ function formatCnic(value: string): string {
 }
 
 const schema = z.object({
-  full_name: z.string().trim().min(2, "Enter student name").max(120),
+  full_name: z.string().trim()
+    .min(2, "Student name must contain at least 2 characters")
+    .max(120, "Student name cannot exceed 120 characters"),
 
-  guardian_name: z.string().trim().min(2, "Enter guardian name").max(120),
+  guardian_name: z.string().trim()
+    .min(2, "Guardian name must contain at least 2 characters")
+    .max(120, "Guardian name cannot exceed 120 characters"),
 
   cnic: z.string().refine(
     (value) => {
@@ -52,29 +56,196 @@ const schema = z.object({
     "Roll number must contain 1-15 letters or numbers",
   ),
 
-  phone: z.string().trim().min(7, "Enter a valid phone number").max(30),
+  phone: z.string().trim().regex(
+    /^[0-9]{11}$/,
+    "Phone number must contain exactly 11 digits",
+  ),
 
-  guardian_phone: z.string().max(30).refine(
-    (v) => !v || v.trim().length >= 7,
-    "Enter a valid guardian phone number",
+  guardian_phone: z.string().trim().refine(
+    (value) => value === "" || /^[0-9]{11}$/.test(value),
+    "Guardian phone must contain exactly 11 digits",
   ),
 
   email: z.string().trim().refine(
-    (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
-    "Enter a valid email",
+    (value) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+    "Enter a valid email address",
   ),
 
   gender: z.enum(["", "male", "female", "other"]),
+
   date_of_birth: z.string(),
+
   admission_date: z.string(),
-  address: z.string().max(5000),
+
+  address: z.string().max(
+    5000,
+    "Address cannot exceed 5000 characters",
+  ),
 });
 
 type FormValues = z.infer<typeof schema>;
+type StudentField = keyof FormValues;
 
 interface Props {
   onClose: () => void;
   student?: Student;
+}
+
+const STUDENT_FIELDS = new Set<string>([
+  "full_name",
+  "guardian_name",
+  "cnic",
+  "roll_no",
+  "phone",
+  "guardian_phone",
+  "email",
+  "gender",
+  "date_of_birth",
+  "admission_date",
+  "address",
+]);
+
+// Converts backend field names into frontend form field names.
+function normalizeFieldName(value: unknown): StudentField | null {
+  if (typeof value !== "string") return null;
+
+  const normalized = value
+    .toLowerCase()
+    .replace(/\[\d+\]/g, "")
+    .trim();
+
+  const aliases: Record<string, StudentField> = {
+    student_name: "full_name",
+    name: "full_name",
+    guardian: "guardian_name",
+    father_name: "guardian_name",
+    cnic_number: "cnic",
+    roll_number: "roll_no",
+    phone_number: "phone",
+    guardian_phone_number: "guardian_phone",
+    dob: "date_of_birth",
+  };
+
+  if (STUDENT_FIELDS.has(normalized)) {
+    return normalized as StudentField;
+  }
+
+  return aliases[normalized] ?? null;
+}
+
+// Extracts field validation errors from common API response formats.
+function extractFieldErrors(details: unknown): Partial<Record<StudentField, string>> {
+  const result: Partial<Record<StudentField, string>> = {};
+
+  const addError = (field: unknown, message: unknown) => {
+    const normalizedField = normalizeFieldName(field);
+
+    if (!normalizedField || typeof message !== "string" || !message.trim()) {
+      return;
+    }
+
+    result[normalizedField] ??= message;
+  };
+
+  const visit = (value: unknown, path: string[] = []): void => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => visit(item, path));
+      return;
+    }
+
+    if (typeof value === "string") {
+      const field = [...path].reverse().find(
+        (part) => normalizeFieldName(part) !== null,
+      );
+
+      if (field) addError(field, value);
+      return;
+    }
+
+    if (!value || typeof value !== "object") return;
+
+    const item = value as Record<string, unknown>;
+
+    // Standard FastAPI/Pydantic validation format:
+    // { loc: ["body", "phone"], msg: "..." }
+    if (Array.isArray(item.loc)) {
+      const field = [...item.loc]
+        .reverse()
+        .find((part) => normalizeFieldName(part) !== null);
+
+      addError(field, item.msg ?? item.message);
+      return;
+    }
+
+    // Alternative format:
+    // { field: "phone", message: "..." }
+    if (item.field || item.field_name) {
+      addError(
+        item.field ?? item.field_name,
+        item.message ?? item.msg ?? item.detail,
+      );
+      return;
+    }
+
+    // Supports objects such as:
+    // { phone: "Invalid phone", cnic: ["Already exists"] }
+    for (const [key, child] of Object.entries(item)) {
+      if (["message", "msg", "detail", "code", "type"].includes(key)) {
+        continue;
+      }
+
+      visit(child, [...path, key]);
+    }
+  };
+
+  visit(details);
+
+  return result;
+}
+
+// Provides useful messages for API and network failures.
+function getErrorMessage(error: unknown, isEditing: boolean): string {
+  const action = isEditing ? "update" : "register";
+
+  if (!(error instanceof ApiError)) {
+    if (error instanceof TypeError) {
+      return "Unable to connect to the server. Check your internet connection and try again.";
+    }
+
+    return `Could not ${action} student. An unexpected error occurred.`;
+  }
+
+  switch (error.status) {
+    case 400:
+      return error.message || "Invalid information. Please check your entries.";
+
+    case 401:
+      return "Your session has expired. Please log in again.";
+
+    case 403:
+      return "You do not have permission to perform this action.";
+
+    case 404:
+      return "The requested student could not be found.";
+
+    case 409:
+      return error.message || "This record already exists. Check CNIC or roll number.";
+
+    case 422:
+      return error.message || "Some information is invalid. Please check the highlighted fields.";
+
+    case 429:
+      return "Too many requests. Please wait and try again.";
+
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+      return "The server encountered a problem. Please try again later.";
+
+    default:
+      return error.message || `Could not ${action} student. Please try again.`;
+  }
 }
 
 export default function StudentForm({ onClose, student }: Props) {
@@ -83,17 +254,20 @@ export default function StudentForm({ onClose, student }: Props) {
 
   const isEditing = Boolean(student);
   const isPending = create.isPending || update.isPending;
-  const mutationError = isEditing ? update.error : create.error;
-  const hasError = isEditing ? update.isError : create.isError;
+
+  const [generalError, setGeneralError] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
     setValue,
     setError,
+    clearErrors,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: "onChange",
+    reValidateMode: "onChange",
     defaultValues: {
       full_name: student?.full_name ?? "",
       guardian_name: student?.guardian_name ?? "",
@@ -109,6 +283,17 @@ export default function StudentForm({ onClose, student }: Props) {
     },
   });
 
+  // Removes the previous general error when the user starts correcting the form.
+  const clearGeneralError = () => {
+    if (generalError) setGeneralError(null);
+  };
+
+  // Clears a server-side field error when that field is changed.
+  const clearFieldError = (field: StudentField) => {
+    clearErrors(field);
+    clearGeneralError();
+  };
+
   // Closes the form with Escape, unless a save request is running.
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
@@ -116,18 +301,48 @@ export default function StudentForm({ onClose, student }: Props) {
     };
 
     window.addEventListener("keydown", handleEscape);
+
     return () => window.removeEventListener("keydown", handleEscape);
   }, [onClose, isPending]);
 
+  // Handles API errors and attaches backend validation messages to fields.
+  const handleApiError = (error: unknown) => {
+    const message = getErrorMessage(error, isEditing);
+
+    if (error instanceof ApiError) {
+      const fieldErrors = extractFieldErrors(error.details);
+
+      for (const [field, fieldMessage] of Object.entries(fieldErrors)) {
+        if (fieldMessage) {
+          setError(field as StudentField, {
+            type: "server",
+            message: fieldMessage,
+          });
+        }
+      }
+
+      if (Object.keys(fieldErrors).length > 0) {
+        // Show a general message too when the backend returned a summary.
+        setGeneralError(message);
+        return;
+      }
+    }
+
+    setGeneralError(message);
+  };
+
   // Creates a student or updates the selected student's details.
   const onSubmit = async (values: FormValues) => {
+    setGeneralError(null);
+    clearErrors();
+
     const cnicDigits = values.cnic.replace(/\D/g, "");
 
     // CNIC is mandatory when registering a new student.
     if (!student && cnicDigits.length !== 13) {
       setError("cnic", {
         type: "required",
-        message: "CNIC is required for new students",
+        message: "CNIC is required and must contain 13 digits",
       });
       return;
     }
@@ -135,8 +350,8 @@ export default function StudentForm({ onClose, student }: Props) {
     try {
       if (student) {
         const data: StudentUpdate = {
-          full_name: values.full_name,
-          guardian_name: values.guardian_name,
+          full_name: values.full_name.trim(),
+          guardian_name: values.guardian_name.trim(),
           phone: values.phone,
           roll_no: values.roll_no.trim() || null,
           guardian_phone: values.guardian_phone.trim() || null,
@@ -157,26 +372,32 @@ export default function StudentForm({ onClose, student }: Props) {
         });
       } else {
         const data: StudentCreate = {
-          full_name: values.full_name,
-          guardian_name: values.guardian_name,
+          full_name: values.full_name.trim(),
+          guardian_name: values.guardian_name.trim(),
           cnic: cnicDigits,
           roll_no: values.roll_no.trim() || null,
           phone: values.phone,
+
           ...(values.guardian_phone.trim() && {
             guardian_phone: values.guardian_phone.trim(),
           }),
+
           ...(values.email.trim() && {
             email: values.email.trim(),
           }),
+
           ...(values.gender && {
             gender: values.gender as "male" | "female" | "other",
           }),
+
           ...(values.date_of_birth && {
             date_of_birth: values.date_of_birth,
           }),
+
           ...(values.admission_date && {
             admission_date: values.admission_date,
           }),
+
           ...(values.address.trim() && {
             address: values.address.trim(),
           }),
@@ -186,12 +407,14 @@ export default function StudentForm({ onClose, student }: Props) {
       }
 
       onClose();
-    } catch {
-      // The mutation error is displayed below.
+    } catch (error: unknown) {
+      handleApiError(error);
     }
   };
 
   const cnicRegistration = register("cnic");
+  const phoneRegistration = register("phone");
+  const guardianPhoneRegistration = register("guardian_phone");
 
   return (
     <AnimatePresence>
@@ -249,7 +472,11 @@ export default function StudentForm({ onClose, student }: Props) {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 p-6">
+          <form
+            onSubmit={handleSubmit(onSubmit)}
+            noValidate
+            className="space-y-6 p-6"
+          >
             <div>
               <h3 className="mb-4 text-sm font-bold uppercase tracking-wider text-indigo-700">
                 Personal Information
@@ -259,14 +486,18 @@ export default function StudentForm({ onClose, student }: Props) {
                 <Field
                   label="Student Full Name *"
                   placeholder="Enter student name"
-                  {...register("full_name")}
+                  {...register("full_name", {
+                    onChange: () => clearFieldError("full_name"),
+                  })}
                   error={errors.full_name?.message}
                 />
 
                 <Field
                   label="Father / Guardian Name *"
                   placeholder="Enter guardian name"
-                  {...register("guardian_name")}
+                  {...register("guardian_name", {
+                    onChange: () => clearFieldError("guardian_name"),
+                  })}
                   error={errors.guardian_name?.message}
                 />
 
@@ -276,6 +507,8 @@ export default function StudentForm({ onClose, student }: Props) {
                   {...cnicRegistration}
                   onChange={(e) => {
                     const formatted = formatCnic(e.target.value);
+
+                    clearFieldError("cnic");
 
                     setValue("cnic", formatted, {
                       shouldDirty: true,
@@ -289,14 +522,18 @@ export default function StudentForm({ onClose, student }: Props) {
                   label="Roll Number"
                   placeholder="e.g. FA23CS001"
                   maxLength={15}
-                  {...register("roll_no")}
+                  {...register("roll_no", {
+                    onChange: () => clearFieldError("roll_no"),
+                  })}
                   error={errors.roll_no?.message}
                 />
 
                 <Field
                   label="Date of Birth"
                   type="date"
-                  {...register("date_of_birth")}
+                  {...register("date_of_birth", {
+                    onChange: () => clearFieldError("date_of_birth"),
+                  })}
                   error={errors.date_of_birth?.message}
                 />
 
@@ -310,7 +547,10 @@ export default function StudentForm({ onClose, student }: Props) {
 
                   <select
                     id="student-gender"
-                    {...register("gender")}
+                    {...register("gender", {
+                      onChange: () => clearFieldError("gender"),
+                    })}
+                    aria-invalid={Boolean(errors.gender)}
                     className="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                   >
                     <option value="">Select gender</option>
@@ -318,6 +558,12 @@ export default function StudentForm({ onClose, student }: Props) {
                     <option value="female">Female</option>
                     <option value="other">Other</option>
                   </select>
+
+                  {errors.gender?.message && (
+                    <p className="text-xs text-red-600" role="alert">
+                      {errors.gender.message}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -330,15 +576,45 @@ export default function StudentForm({ onClose, student }: Props) {
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field
                   label="Phone Number *"
-                  placeholder="03XXXXXXXXX"
-                  {...register("phone")}
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
+                  placeholder="03001234567"
+                  {...phoneRegistration}
+                  onChange={(e) => {
+                    const digits = e.target.value
+                      .replace(/[^0-9]/g, "")
+                      .slice(0, 11);
+
+                    clearFieldError("phone");
+
+                    setValue("phone", digits, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                  }}
                   error={errors.phone?.message}
                 />
 
                 <Field
                   label="Guardian Phone"
-                  placeholder="Guardian contact number"
-                  {...register("guardian_phone")}
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
+                  placeholder="03001234567"
+                  {...guardianPhoneRegistration}
+                  onChange={(e) => {
+                    const digits = e.target.value
+                      .replace(/[^0-9]/g, "")
+                      .slice(0, 11);
+
+                    clearFieldError("guardian_phone");
+
+                    setValue("guardian_phone", digits, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                  }}
                   error={errors.guardian_phone?.message}
                 />
 
@@ -346,14 +622,18 @@ export default function StudentForm({ onClose, student }: Props) {
                   label="Email Address"
                   type="email"
                   placeholder="student@example.com"
-                  {...register("email")}
+                  {...register("email", {
+                    onChange: () => clearFieldError("email"),
+                  })}
                   error={errors.email?.message}
                 />
 
                 <Field
                   label="Admission Date"
                   type="date"
-                  {...register("admission_date")}
+                  {...register("admission_date", {
+                    onChange: () => clearFieldError("admission_date"),
+                  })}
                   error={errors.admission_date?.message}
                 />
               </div>
@@ -363,21 +643,22 @@ export default function StudentForm({ onClose, student }: Props) {
                   label="Home Address"
                   placeholder="Enter complete address..."
                   rows={3}
-                  {...register("address")}
+                  {...register("address", {
+                    onChange: () => clearFieldError("address"),
+                  })}
                   error={errors.address?.message}
                 />
               </div>
             </div>
 
-            {/* API Error */}
-            {hasError && (
+            {/* General API Error */}
+            {generalError && (
               <div
                 role="alert"
                 className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
               >
-                {mutationError instanceof ApiError
-                  ? mutationError.message
-                  : `Could not ${isEditing ? "update" : "register"} student. Please try again.`}
+                <p className="font-semibold">Unable to save student</p>
+                <p className="mt-1">{generalError}</p>
               </div>
             )}
 

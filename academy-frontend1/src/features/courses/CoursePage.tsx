@@ -57,6 +57,7 @@ export default function CoursesPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
 
+  const canCreate = can("courses:create");
   const canManage = can("courses:manage");
   const canManageFees = can("course_fees:manage");
   const canViewEnrollments = can("enrollments:view");
@@ -108,6 +109,12 @@ export default function CoursesPage() {
     }
   }
 
+  // Opens the create course form.
+  function openCreateForm() {
+    setSelectedCourse(null);
+    setShowCreate(true);
+  }
+
   // Changes the search query and resets pagination.
   function handleSearch(value: string) {
     setSearch(value);
@@ -136,13 +143,10 @@ export default function CoursesPage() {
           </p>
         </div>
 
-        {canManage && (
+        {canCreate && (
           <button
             type="button"
-            onClick={() => {
-              setSelectedCourse(null);
-              setShowCreate(true);
-            }}
+            onClick={openCreateForm}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
           >
             <Plus size={18} />
@@ -308,10 +312,11 @@ export default function CoursesPage() {
                 ? "Try changing your search or status filter."
                 : "Start by adding your first course to the academy."}
             </p>
-            {canManage && !search && filter === "all" && (
+
+            {canCreate && !search && filter === "all" && (
               <button
                 type="button"
-                onClick={() => setShowCreate(true)}
+                onClick={openCreateForm}
                 className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
               >
                 <Plus size={17} />
@@ -331,11 +336,13 @@ export default function CoursesPage() {
                     <th className="px-5 py-3 font-semibold">Course fee</th>
                     <th className="px-5 py-3 font-semibold">Admission fee</th>
                     <th className="px-5 py-3 font-semibold">Status</th>
+
                     {canManage && (
                       <th className="px-5 py-3 text-right font-semibold">
                         Actions
                       </th>
                     )}
+
                     {canViewEnrollments && (
                       <th className="px-5 py-3 text-right font-semibold">
                         Students
