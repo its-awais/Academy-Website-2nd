@@ -11,6 +11,8 @@ from app.Router import payment
 from app.Router.enrollment import router as enrollments_router
 from app.Router.attendance import router as attendance_router
 from app.Router.dashboard import router as dashboard_router
+from app.Router.public_auth import router as public_auth_router
+from app.Router.account import router as account_router
 
 
 api_router = APIRouter(prefix="/api/v1")
@@ -25,3 +27,6 @@ api_router.include_router(enrollments_router)
 api_router.include_router(payment.router)
 api_router.include_router(attendance_router)
 api_router.include_router(dashboard_router)
+
+api_router.include_router(public_auth_router)
+api_router.include_router(account_router)

@@ -1,6 +1,7 @@
 
 import uuid
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -15,7 +16,10 @@ def _snapshot(student: Student) -> dict:
     return {
         "full_name": student.full_name,
         "guardian_name": student.guardian_name,
-        "date_of_birth": student.date_of_birth.isoformat() if student.date_of_birth else None,
+        "date_of_birth": (
+            student.date_of_birth.isoformat()
+            if student.date_of_birth else None
+        ),
         "gender": student.gender,
         "phone": student.phone,
         "guardian_phone": student.guardian_phone,
@@ -24,6 +28,34 @@ def _snapshot(student: Student) -> dict:
         "admission_date": student.admission_date.isoformat(),
         "is_active": student.is_active,
     }
+
+
+# Converts database uniqueness errors into safe application errors.
+async def _handle_integrity_error(
+    db: AsyncSession,
+    error: IntegrityError,
+) -> None:
+    await db.rollback()
+
+    original = error.orig
+    constraint_name = getattr(original, "constraint_name", None)
+
+    if constraint_name is None:
+        diagnostic = getattr(original, "diag", None)
+        constraint_name = getattr(diagnostic, "constraint_name", None)
+
+    if constraint_name and "cnic" in constraint_name.lower():
+        raise AppError(
+            409,
+            "duplicate_cnic",
+            "A student with this CNIC is already registered.",
+        )
+
+    raise AppError(
+        409,
+        "duplicate_student_data",
+        "A student with the submitted unique information already exists.",
+    )
 
 
 async def _get(db: AsyncSession, student_id: uuid.UUID) -> Student:
@@ -41,13 +73,29 @@ async def create_student(
     data: StudentCreate,
     request_id: str | None,
 ) -> Student:
+
+    # Check for an existing CNIC before attempting insertion.
+    existing_student = await repo.get_by_cnic(db, data.cnic)
+
+    if existing_student:
+        raise AppError(
+            409,
+            "duplicate_cnic",
+            "A student with this CNIC is already registered.",
+        )
+
     student = Student(
         **data.model_dump(exclude_none=True),
         created_by_id=actor.id,
     )
 
     db.add(student)
-    await db.flush()
+
+    try:
+        await db.flush()
+    except IntegrityError as error:
+        # Handles concurrent requests and database-level constraints.
+        await _handle_integrity_error(db, error)
 
     audit_service.record(
         db,
@@ -72,12 +120,28 @@ async def update_student(
     data: StudentUpdate,
     request_id: str | None,
 ) -> Student:
+
     student = await _get(db, student_id)
 
     changes = data.model_dump(exclude_unset=True)
 
     if not changes:
         return student
+
+    # Prevent changing a student's CNIC to another student's CNIC.
+    if changes.get("cnic") is not None:
+        existing_student = await repo.get_by_cnic(
+            db,
+            changes["cnic"],
+            exclude_id=student.id,
+        )
+
+        if existing_student:
+            raise AppError(
+                409,
+                "duplicate_cnic",
+                "Another student is already registered with this CNIC.",
+            )
 
     old = _snapshot(student)
 
@@ -95,7 +159,11 @@ async def update_student(
         request_id=request_id,
     )
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as error:
+        await _handle_integrity_error(db, error)
+
     await db.refresh(student)
 
     return student
@@ -108,6 +176,7 @@ async def set_active(
     active: bool,
     request_id: str | None,
 ) -> Student:
+
     student = await _get(db, student_id)
 
     if student.is_active == active:

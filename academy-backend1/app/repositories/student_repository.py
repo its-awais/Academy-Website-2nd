@@ -17,6 +17,21 @@ async def get_by_id(
     return result.scalar_one_or_none()
 
 
+# Finds a student by CNIC, optionally excluding one student during updates.
+async def get_by_cnic(
+    db: AsyncSession,
+    cnic: str,
+    exclude_id: uuid.UUID | None = None,
+) -> Student | None:
+    stmt = select(Student).where(Student.cnic == cnic)
+
+    if exclude_id is not None:
+        stmt = stmt.where(Student.id != exclude_id)
+
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
 async def list_students(
     db: AsyncSession,
     q: str | None = None,

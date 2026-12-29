@@ -33,3 +33,4 @@ $env:TEST_DATABASE_URL="postgresql+asyncpg://postgres:admin321@localhost:5432/ac
 uv run pytest -q
 
 # This command will collect the tests 
+Public website accounts (sign-up, login, Google/Facebook): see `../PUBLIC_AUTH_SETUP.md`.

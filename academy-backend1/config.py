@@ -29,6 +29,18 @@ class Settings(BaseSettings):
     MAIL_PASSWORD: str = ""
     MAIL_FROM: str = ""
 
+    # public website authentication. Empty = that feature is reported as unavailable.
+    FRONTEND_URL: str = "http://localhost:5173"
+    TURNSTILE_SECRET_KEY: str = ""
+    TURNSTILE_ALLOWED_HOSTNAMES: list[str] = []  # empty = hostnames of CORS_ORIGINS
+    RESEND_API_KEY: str = ""
+    EMAIL_FROM: str = ""
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    FACEBOOK_APP_ID: str = ""
+    FACEBOOK_APP_SECRET: str = ""
+    FACEBOOK_GRAPH_VERSION: str = "v26.0"
+
     @field_validator("DATABASE_URL")
     @classmethod
     def _async_driver(cls, v: str) -> str:

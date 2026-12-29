@@ -157,12 +157,15 @@ async def list_course_students(
         page_size=p.page_size,
     )
 # Creates a course; only users with course-management permission can do this.
+# Creates a course; Admin and Subadmin can create courses.
 @router.post("", response_model=CourseRead, status_code=201)
 async def create_course(
     data: AdminCourseCreate,
     request: Request,
     db: AsyncSession = Depends(get_async_session),
-    actor: User = Depends(require_permission(Permission.COURSES_MANAGE)),
+    actor: User = Depends(
+        require_permission(Permission.COURSES_CREATE)
+    ),
 ):
     return await course_service.create_course(
         db,

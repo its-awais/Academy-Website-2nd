@@ -1,3 +1,4 @@
+
 from datetime import date, datetime
 import re
 import uuid
@@ -29,49 +30,93 @@ def normalize_identifier(value, info: ValidationInfo):
     return value
 
 
+# Validate phone numbers as exactly 11 ASCII digits.
+def validate_phone_number(value, field_name: str):
+    if value is None:
+        raise ValueError(f"{field_name} is required.")
+
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a valid phone number.")
+
+    value = value.strip()
+
+    if not re.fullmatch(r"[0-9]{11}", value):
+        raise ValueError(
+            f"{field_name} must contain exactly 11 digits (0-9)."
+        )
+
+    return value
+
+
 class StudentCreate(BaseModel):
+    # Required fields
     full_name: str = Field(min_length=2, max_length=120)
 
-    cnic: str = Field(pattern=r"^[0-9]{13}$", max_length=13)
+    cnic: str = Field(
+        pattern=r"^[0-9]{13}$",
+        max_length=13,
+    )
 
-    roll_no: str | None = Field(
-        default=None,
+    roll_no: str = Field(
         min_length=1,
         max_length=15,
         pattern=r"^[A-Za-z0-9]+$",
     )
 
     guardian_name: str = Field(min_length=2, max_length=120)
-    date_of_birth: date | None = None
-    gender: Literal["male", "female", "other"] | None = None
-    phone: str = Field(min_length=7, max_length=30)
-    guardian_phone: str | None = Field(default=None, max_length=30)
-    email: EmailStr | None = None
-    address: str | None = None
-    admission_date: date | None = None
 
-    # Normalize identifiers before checking their formats.
+    date_of_birth: date
+    gender: Literal["male", "female", "other"]
+
+    phone: str
+    guardian_phone: str
+
+    email: EmailStr
+    admission_date: date
+
+    # Optional field
+    address: str | None = None
+
     @field_validator("cnic", "roll_no", mode="before")
     @classmethod
     def clean_identifiers(cls, value, info: ValidationInfo):
         return normalize_identifier(value, info)
 
-    # Remove surrounding whitespace from names.
-    @field_validator("full_name", "guardian_name")
+    @field_validator("phone", mode="before")
     @classmethod
-    def clean_names(cls, value: str) -> str:
-        return value.strip()
+    def validate_phone(cls, value):
+        return validate_phone_number(value, "Phone number")
 
-    # Convert an empty email into null.
+    @field_validator("guardian_phone", mode="before")
+    @classmethod
+    def validate_guardian_phone(cls, value):
+        return validate_phone_number(value, "Guardian phone number")
+
+    @field_validator("full_name", "guardian_name", mode="before")
+    @classmethod
+    def clean_names(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("email", mode="before")
     @classmethod
-    def empty_email(cls, value):
-        return None if value == "" else value
+    def clean_email(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+
+            if not value:
+                return None
+
+        return value
 
 
 class StudentUpdate(BaseModel):
+    # All fields are optional here to support partial updates.
+    # Explicit null values for mandatory fields are rejected below.
+
     full_name: str | None = Field(
-        default=None, min_length=2, max_length=120
+        default=None,
+        min_length=2,
+        max_length=120,
     )
 
     cnic: str | None = Field(
@@ -88,66 +133,99 @@ class StudentUpdate(BaseModel):
     )
 
     guardian_name: str | None = Field(
-        default=None, min_length=2, max_length=120
+        default=None,
+        min_length=2,
+        max_length=120,
     )
+
     date_of_birth: date | None = None
     gender: Literal["male", "female", "other"] | None = None
-    phone: str | None = Field(
-        default=None, min_length=7, max_length=30
-    )
-    guardian_phone: str | None = Field(default=None, max_length=30)
+
+    phone: str | None = None
+    guardian_phone: str | None = None
+
     email: EmailStr | None = None
-    address: str | None = None
     admission_date: date | None = None
 
-    # Normalize identifiers and prevent explicitly clearing CNIC.
+    # Optional field
+    address: str | None = None
+
     @field_validator("cnic", "roll_no", mode="before")
     @classmethod
     def clean_identifiers(cls, value, info: ValidationInfo):
-        value = normalize_identifier(value, info)
+        return normalize_identifier(value, info)
 
-        if info.field_name == "cnic" and value is None:
-            raise ValueError("CNIC cannot be empty.")
+    @field_validator("phone", mode="before")
+    @classmethod
+    def validate_phone(cls, value):
+        return validate_phone_number(value, "Phone number")
+
+    @field_validator("guardian_phone", mode="before")
+    @classmethod
+    def validate_guardian_phone(cls, value):
+        return validate_phone_number(value, "Guardian phone number")
+
+    @field_validator("full_name", "guardian_name", mode="before")
+    @classmethod
+    def clean_names(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def clean_email(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+
+            if not value:
+                return None
 
         return value
 
-    # Prevent required fields from being explicitly set to null.
     @model_validator(mode="after")
     def check_required_fields(self):
-        for field in ("full_name", "guardian_name", "phone"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
+        required_fields = (
+            "full_name",
+            "cnic",
+            "roll_no",
+            "guardian_name",
+            "date_of_birth",
+            "gender",
+            "phone",
+            "guardian_phone",
+            "email",
+            "admission_date",
+        )
+
+        for field in required_fields:
+            if (
+                field in self.model_fields_set
+                and getattr(self, field) is None
+            ):
+                raise ValueError(f"{field} cannot be null or empty.")
 
         return self
-
-    # Remove surrounding whitespace from names.
-    @field_validator("full_name", "guardian_name")
-    @classmethod
-    def clean_names(cls, value):
-        return value.strip() if value is not None else value
-
-    # Convert an empty email into null.
-    @field_validator("email", mode="before")
-    @classmethod
-    def empty_email(cls, value):
-        return None if value == "" else value
 
 
 class StudentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+
+    # Required fields
     full_name: str
+    cnic: str 
+    roll_no: str
     guardian_name: str
-    cnic: str | None
-    roll_no: str | None
-    date_of_birth: date | None
-    gender: str | None
+    date_of_birth: date
+    gender: Literal["male", "female", "other"]
     phone: str
-    guardian_phone: str | None
-    email: str | None
-    address: str | None
+    guardian_phone: str 
+    email: EmailStr
     admission_date: date
+
+    # Optional field
+    address: str | None
+
     is_active: bool
     created_by_id: uuid.UUID
     created_at: datetime

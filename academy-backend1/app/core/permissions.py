@@ -10,6 +10,7 @@ from app.models.User import Role
 class Permission(str, Enum):
     USERS_MANAGE = "users:manage"
     SETTINGS_MANAGE = "settings:manage"
+    SETTINGS_VIEW = "settings:view"
 
     STUDENTS_VIEW = "students:view"
     STUDENTS_CREATE = "students:create"
@@ -20,6 +21,7 @@ class Permission(str, Enum):
     TEACHERS_MANAGE = "teachers:manage"
 
     COURSES_VIEW = "courses:view"
+    COURSES_CREATE = "courses:create"
     COURSES_MANAGE = "courses:manage"
     COURSE_FEES_MANAGE = "course_fees:manage"
 
